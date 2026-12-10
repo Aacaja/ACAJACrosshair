@@ -15,8 +15,8 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, DestroyMenu, LoadImageW, PostMessageW, SetForegroundWindow,
-    TrackPopupMenu, HICON, IMAGE_ICON, LR_DEFAULTSIZE, LR_LOADFROMFILE, MF_STRING, TPM_RETURNCMD,
-    WM_NULL,
+    TrackPopupMenu, HICON, IMAGE_ICON, LR_DEFAULTSIZE, LR_LOADFROMFILE, MF_SEPARATOR, MF_STRING,
+    TPM_RETURNCMD, WM_NULL,
 };
 
 /// 托盘回调消息（挂在宿主窗口上）
@@ -28,7 +28,8 @@ pub const TRAY_ID: u32 = 1;
 /// 托盘菜单命令
 pub const CMD_TOGGLE: usize = 1001;
 pub const CMD_SETTINGS: usize = 1002;
-pub const CMD_QUIT: usize = 1003;
+pub const CMD_NEXT_PRESET: usize = 1003;
+pub const CMD_QUIT: usize = 1004;
 
 pub struct Tray {
     data: NOTIFYICONDATAW,
@@ -93,7 +94,7 @@ impl Tray {
 
     /// 弹出托盘右键菜单（在宿主窗口消息线程调用）。返回用户选择的命令 id。
     ///
-    /// `labels` = [显示/隐藏, 打开设置, 退出]（由调用方按当前语言提供）。
+    /// `labels` = [打开设置, 显示/隐藏, 切换下一预设, 退出]（由调用方按当前语言提供）。
     ///
     /// MSDN 的经典要求：弹菜单前必须把宿主窗口设为前台窗口，否则菜单可能
     /// 收不到输入、点别处也不消失（用户看到的就是「托盘卡住」）；关闭后再
@@ -103,21 +104,24 @@ impl Tray {
         anchor_x: i32,
         anchor_y: i32,
         hwnd: HWND,
-        labels: [&str; 3],
+        labels: [&str; 4],
     ) -> Option<usize> {
         unsafe {
             let menu = CreatePopupMenu().ok()?;
-            let items = [
-                (CMD_TOGGLE, labels[0]),
-                (CMD_SETTINGS, labels[1]),
-                (CMD_QUIT, labels[2]),
+            let top_items = [
+                (CMD_SETTINGS, labels[0]),
+                (CMD_TOGGLE, labels[1]),
+                (CMD_NEXT_PRESET, labels[2]),
             ];
-            for (id, text) in items {
-                // AppendMenuW 需要以 NUL 结尾的 UTF-16
+            for (id, text) in top_items {
                 let owned = format!("{text}\0");
                 let wide: Vec<u16> = owned.encode_utf16().collect();
                 let _ = AppendMenuW(menu, MF_STRING, id, windows::core::PCWSTR(wide.as_ptr()));
             }
+            let _ = AppendMenuW(menu, MF_SEPARATOR, 0, windows::core::PCWSTR::null());
+            let quit_owned = format!("{}\0", labels[3]);
+            let quit_wide: Vec<u16> = quit_owned.encode_utf16().collect();
+            let _ = AppendMenuW(menu, MF_STRING, CMD_QUIT, windows::core::PCWSTR(quit_wide.as_ptr()));
             let _ = SetForegroundWindow(hwnd);
             let cmd = TrackPopupMenu(menu, TPM_RETURNCMD, anchor_x, anchor_y, 0, hwnd, None);
             let _ = PostMessageW(hwnd, WM_NULL, WPARAM(0), LPARAM(0));

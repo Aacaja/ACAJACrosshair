@@ -1,69 +1,96 @@
-//! 主进程（后台壳）↔ 设置 UI 进程间通信（WM_COPYDATA）。
+//! 单 exe 双模式进程间通信（WM_COPYDATA）。
 //!
-//! 架构（v1.1.0）：设置界面拆分为独立进程（`acaja.exe --ui`），
-//! 主进程只保留准星渲染 + 输入 + 托盘（内存 ~15MB）。
-//! - UI 进程修改任何参数 → 组装 JSON → SendMessage(WM_COPYDATA) 同步推给主进程
-//! - 主进程消息窗口收到后更新共享 preset / 热键 / 手柄配置 / 覆盖层
-//! - UI 进程 2 秒自检主进程窗口：主进程退出则 UI 自动退出
+//! 架构（v2.0.0 单二进制透明双模式）：
+//! - `acaja.exe`（默认）= 后台常驻进程（Direct2D 覆盖层 + 托盘 + 热键 + 输入，~15MB）
+//! - `acaja.exe --ui` = 按需拉起的内嵌 WebView2 工作室进程（关闭即彻底释放内存）
+//!
+//! 所有通信均通过 `WM_COPYDATA` 在后台消息窗口的 `WndProc` 中同步接收并拷贝出负载，
+//! 彻底告别旧版 `cmd.json` 与文件 mtime 轮询。
 
+use serde::{Deserialize, Serialize};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowW, SendMessageTimeoutW, SendMessageW, SMTO_ABORTIFHUNG, SMTO_BLOCK, WM_COPYDATA,
+    AllowSetForegroundWindow, FindWindowW, IsIconic, SendMessageTimeoutW, SetForegroundWindow,
+    ShowWindow, ASFW_ANY, SMTO_ABORTIFHUNG, SMTO_BLOCK, SW_RESTORE, SW_SHOW, WM_COPYDATA,
 };
 
-/// 主进程消息窗口标题（唯一标识，FindWindow 依据）
+/// 后台进程隐藏消息窗口标题（FindWindow 依据）
 pub const BACKEND_WINDOW_TITLE: &str = "ACAJABackend";
 
-/// 数据标记：完整预设 + 可见性
-pub const IPC_TAG_PRESET: usize = 0xACAA_0001;
+/// 设置工作室窗口标题（FindWindow 聚焦已有窗口用）
+pub const UI_WINDOW_TITLE: &str = "ACAJA Studio";
 
-/// WM_COPYDATA 数据结构（windows-rs 未绑定，手工定义，布局与 winuser.h 一致）
+/// 数据标记：实时预设 + 可见性同步
+pub const IPC_TAG_PRESET: usize = 0xACAA_0001;
+/// 数据标记：结构化控制命令（JSON）
+pub const IPC_TAG_COMMAND: usize = 0xACAA_0002;
+/// 数据标记：查询当前准星显隐状态（返回 1 = 可见，0 = 隐藏）
+pub const IPC_TAG_QUERY_VISIBLE: usize = 0xACAA_0003;
+
+/// 控制命令协议（UI / 二次启动实例 → 后台进程）
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "cmd", rename_all = "snake_case")]
+pub enum IpcCommand {
+    /// 打开或聚焦设置工作室窗口
+    OpenUi,
+    /// 切换准星显隐
+    ToggleVisible,
+    /// 显式设置准星显隐
+    SetVisible { visible: bool },
+    /// 重新加载磁盘配置（预设 / app.json / 语言 / 游戏绑定变更后）
+    ReloadStore,
+    /// 切换激活指定预设
+    ActivatePreset { name: String },
+    /// 触发一次桌面准星开火扩散演示脉冲
+    FireTest,
+    /// 彻底退出后台进程（以及所有子窗口）
+    Quit,
+}
+
+/// WM_COPYDATA 数据结构（布局与 Win32 COPYDATASTRUCT 一致）
 #[repr(C)]
-#[allow(non_snake_case)] // 字段名对齐 Win32 ABI（COPYDATASTRUCT）
+#[allow(non_snake_case)]
 pub struct CopyDataStruct {
     pub dwData: usize,
     pub cbData: u32,
     pub lpData: *const std::ffi::c_void,
 }
 
-/// 查找主进程消息窗口
+/// 查找后台消息窗口
 pub fn find_backend() -> Option<HWND> {
-    let title: Vec<u16> = BACKEND_WINDOW_TITLE
-        .encode_utf16()
-        .chain(std::iter::once(0))
-        .collect();
-    unsafe { FindWindowW(None, windows::core::PCWSTR(title.as_ptr())).ok() }
+    find_window_by_title(BACKEND_WINDOW_TITLE)
 }
 
-/// 同步发送 JSON 负载到主进程（发送方阻塞至接收方处理完；负载很小，µs 级）
-pub fn send_json(hwnd: HWND, tag: usize, json: &str) -> bool {
-    let bytes = json.as_bytes();
-    let cds = CopyDataStruct {
-        dwData: tag,
-        cbData: bytes.len() as u32,
-        lpData: bytes.as_ptr() as *const std::ffi::c_void,
+/// 查找已打开的设置工作室窗口
+pub fn find_ui_window() -> Option<HWND> {
+    find_window_by_title(UI_WINDOW_TITLE)
+}
+
+fn find_window_by_title(title: &str) -> Option<HWND> {
+    let wide: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
+    unsafe { FindWindowW(None, windows::core::PCWSTR(wide.as_ptr())).ok() }
+}
+
+/// 尝试将已打开的设置工作室窗口还原并置顶聚焦；若窗口存在返回 true。
+pub fn focus_ui_window() -> bool {
+    let Some(hwnd) = find_ui_window() else {
+        return false;
     };
-    let _ = unsafe {
-        SendMessageW(
-            hwnd,
-            WM_COPYDATA,
-            WPARAM(0),
-            LPARAM(&cds as *const CopyDataStruct as isize),
-        )
-    };
+    unsafe {
+        let _ = AllowSetForegroundWindow(ASFW_ANY);
+        if IsIconic(hwnd).as_bool() {
+            let _ = ShowWindow(hwnd, SW_RESTORE);
+        } else {
+            let _ = ShowWindow(hwnd, SW_SHOW);
+        }
+        let _ = SetForegroundWindow(hwnd);
+    }
     true
 }
 
-/// **带超时**的同步发送：拖动滑杆时的「实时预览」用。
-///
-/// 与 [`send_json`] 的差别：`SendMessageW` 在对端忙（例如托盘菜单的模态循环里）时会把发送方
-/// 一起拖住 → UI 界面冻结（这正是 v1.1.5 改成「手动点应用」的原因）。
-/// 这里用 `SendMessageTimeoutW` + 短超时：对端忙就放弃这一次实时预览（用户松手点「应用」时
-/// 仍会走文件兜底通道），界面永远不会卡死。
-///
-/// 主程序侧成本：一次 WM_COPYDATA 处理 + 一次准星重绘，无新增线程/轮询（符合轻量铁律）。
-pub fn send_json_timeout(hwnd: HWND, tag: usize, json: &str, timeout_ms: u32) -> bool {
-    let bytes = json.as_bytes();
+/// 带超时的 WM_COPYDATA 同步发送，返回 (是否送达, 对端 WndProc 返回值)
+pub fn send_raw_timeout(hwnd: HWND, tag: usize, payload: &str, timeout_ms: u32) -> (bool, usize) {
+    let bytes = payload.as_bytes();
     let cds = CopyDataStruct {
         dwData: tag,
         cbData: bytes.len() as u32,
@@ -81,15 +108,48 @@ pub fn send_json_timeout(hwnd: HWND, tag: usize, json: &str, timeout_ms: u32) ->
             Some(&mut out),
         )
     };
-    res.0 != 0
+    (res.0 != 0, out)
+}
+
+/// 带超时的 JSON 负载发送（实时滑杆预览用）
+pub fn send_json_timeout(hwnd: HWND, tag: usize, json: &str, timeout_ms: u32) -> bool {
+    send_raw_timeout(hwnd, tag, json, timeout_ms).0
+}
+
+/// 发送结构化控制命令到后台进程
+pub fn send_command(hwnd: HWND, cmd: &IpcCommand) -> bool {
+    let Ok(json) = serde_json::to_string(cmd) else {
+        return false;
+    };
+    if matches!(cmd, IpcCommand::OpenUi) {
+        unsafe {
+            let _ = AllowSetForegroundWindow(ASFW_ANY);
+        }
+    }
+    send_json_timeout(hwnd, IPC_TAG_COMMAND, &json, 300)
+}
+
+/// 查询后台当前准星是否可见（后台未连接时返回 None）
+pub fn query_visible(hwnd: HWND) -> Option<bool> {
+    let (ok, out) = send_raw_timeout(hwnd, IPC_TAG_QUERY_VISIBLE, "", 200);
+    if ok {
+        Some(out != 0)
+    } else {
+        None
+    }
 }
 
 /// 组装「预设+可见性」负载 JSON
-pub fn preset_payload(preset: &crate::config::Preset, visible: bool) -> String {
-    let value = serde_json::json!({
-        "v": visible,
-        "p": serde_json::to_value(preset).unwrap_or(serde_json::Value::Null),
-    });
+pub fn preset_payload(preset: &crate::config::Preset, visible: Option<bool>) -> String {
+    let value = match visible {
+        Some(v) => serde_json::json!({
+            "v": v,
+            "p": serde_json::to_value(preset).unwrap_or(serde_json::Value::Null),
+        }),
+        None => serde_json::json!({
+            "p": serde_json::to_value(preset).unwrap_or(serde_json::Value::Null),
+        }),
+    };
     value.to_string()
 }
 
@@ -100,10 +160,28 @@ mod tests {
     #[test]
     fn payload_roundtrip() {
         let p = crate::config::Preset::default();
-        let json = preset_payload(&p, true);
+        let json = preset_payload(&p, Some(true));
         let v: serde_json::Value = serde_json::from_str(&json).unwrap();
         assert_eq!(v["v"], true);
         let back: crate::config::Preset = serde_json::from_value(v["p"].clone()).unwrap();
         assert_eq!(back, p);
+    }
+
+    #[test]
+    fn command_roundtrip() {
+        let cmds = [
+            IpcCommand::OpenUi,
+            IpcCommand::ToggleVisible,
+            IpcCommand::SetVisible { visible: false },
+            IpcCommand::ReloadStore,
+            IpcCommand::ActivatePreset { name: "apex".into() },
+            IpcCommand::FireTest,
+            IpcCommand::Quit,
+        ];
+        for c in cmds {
+            let s = serde_json::to_string(&c).unwrap();
+            let back: IpcCommand = serde_json::from_str(&s).unwrap();
+            assert_eq!(back, c);
+        }
     }
 }

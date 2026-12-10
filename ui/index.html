@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ACAJA Studio</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='10' fill='%230B0D12' stroke='%236E7BF2' stroke-width='2'/%3E%3Cpath d='M12 4v5M12 15v5M4 12h5M15 12h5' stroke='%23F2F4F8' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <!-- 无边框窗口 8 向缩放热区 -->
+  <div class="resize-handle rh-n" data-resize="n"></div>
+  <div class="resize-handle rh-s" data-resize="s"></div>
+  <div class="resize-handle rh-e" data-resize="e"></div>
+  <div class="resize-handle rh-w" data-resize="w"></div>
+  <div class="resize-handle rh-nw" data-resize="nw"></div>
+  <div class="resize-handle rh-ne" data-resize="ne"></div>
+  <div class="resize-handle rh-sw" data-resize="sw"></div>
+  <div class="resize-handle rh-se" data-resize="se"></div>
+
+  <div class="app-shell" id="appShell">
+    <!-- 顶部工作室标题栏 -->
+    <header class="titlebar" id="titlebar">
+      <div class="tb-left">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+            <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.6" stroke-opacity="0.35"/>
+            <path d="M12 2.5V7.5M12 16.5V21.5M2.5 12H7.5M16.5 12H21.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+            <circle cx="12" cy="12" r="2" fill="#6E7BF2"/>
+          </svg>
+        </div>
+        <span class="brand-name">ACAJA</span>
+        <span class="brand-sub" data-i18n="brandSub">STUDIO</span>
+        <span class="tb-sep"></span>
+        <div class="preset-switcher" id="presetSwitcher">
+          <button class="preset-pill" id="presetPillBtn" type="button">
+            <span class="pill-dot"></span>
+            <span id="activePresetLabel">default</span>
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="none">
+              <path d="M4.5 6.5L8 10L11.5 6.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </button>
+          <div class="preset-dropdown" id="presetDropdown"></div>
+        </div>
+      </div>
+
+      <div class="tb-right">
+        <span class="save-badge" id="saveBadge">已自动保存</span>
+
+        <button class="tb-pill-toggle on" id="overlayToggleBtn" type="button">
+          <span class="status-dot"></span>
+          <span id="overlayToggleText">准星已开启</span>
+        </button>
+
+        <div class="tb-group">
+          <button class="icon-btn" id="undoBtn" type="button" disabled title="Undo (Ctrl+Z)">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
+              <path d="M4 6.5H10.5C12.15 6.5 13.5 7.85 13.5 9.5C13.5 11.15 12.15 12.5 10.5 12.5H7.5M4 6.5L6.5 4M4 6.5L6.5 9" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            <span data-i18n="undo">撤销</span>
+          </button>
+          <button class="icon-btn" id="resetBtn" type="button" title="Reset">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
+              <path d="M13 8A5 5 0 1 1 11.5 4.4M13 3V5.8H10.2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            <span data-i18n="reset">重置样式</span>
+          </button>
+        </div>
+
+        <button class="lang-btn" id="langToggleBtn" type="button">中 / EN</button>
+
+        <div class="win-controls">
+          <button class="win-btn" id="winMinBtn" type="button" aria-label="Minimize">
+            <svg width="12" height="12" viewBox="0 0 12 12"><line x1="2" y1="6" x2="10" y2="6" stroke="currentColor" stroke-width="1.2"/></svg>
+          </button>
+          <button class="win-btn" id="winMaxBtn" type="button" aria-label="Maximize">
+            <svg width="12" height="12" viewBox="0 0 12 12"><rect x="2.2" y="2.2" width="7.6" height="7.6" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>
+          </button>
+          <button class="win-btn win-close" id="winCloseBtn" type="button" aria-label="Close">
+            <svg width="12" height="12" viewBox="0 0 12 12"><path d="M2.5 2.5L9.5 9.5M9.5 2.5L2.5 9.5" stroke="currentColor" stroke-width="1.25" stroke-linecap="round"/></svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- 三栏工作室主体 -->
+    <div class="workspace" id="workspace">
+      <!-- 左侧精简导航栏 -->
+      <aside class="sidebar">
+        <nav class="nav-list" id="navList">
+          <button class="nav-item active" data-tab="design" type="button">
+            <svg class="nav-icon" width="16" height="16" viewBox="0 0 18 18" fill="none">
+              <circle cx="9" cy="9" r="5.5" stroke="currentColor" stroke-width="1.4"/>
+              <path d="M9 1.5V4.5M9 13.5V16.5M1.5 9H4.5M13.5 9H16.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+            </svg>
+            <span data-i18n="navDesign">准星设计</span>
+          </button>
+          <button class="nav-item" data-tab="motion" type="button">
+            <svg class="nav-icon" width="16" height="16" viewBox="0 0 18 18" fill="none">
+              <rect x="2" y="3" width="14" height="10" rx="2" stroke="currentColor" stroke-width="1.4"/>
+              <path d="M6.5 15.5H11.5M9 13V15.5M9 6V10M7 8H11" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+            </svg>
+            <span data-i18n="navMotion">动态与定位</span>
+          </button>
+          <button class="nav-item" data-tab="controls" type="button">
+            <svg class="nav-icon" width="16" height="16" viewBox="0 0 18 18" fill="none">
+              <rect x="2" y="5" width="14" height="8.5" rx="3.2" stroke="currentColor" stroke-width="1.4"/>
+              <path d="M5.5 9.25H8.5M7 7.75V10.75" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+              <circle cx="12" cy="8.5" r="0.9" fill="currentColor"/>
+              <circle cx="13.5" cy="10" r="0.9" fill="currentColor"/>
+            </svg>
+            <span data-i18n="navControls">控制联动</span>
+          </button>
+          <button class="nav-item" data-tab="profiles" type="button">
+            <svg class="nav-icon" width="16" height="16" viewBox="0 0 18 18" fill="none">
+              <rect x="2.5" y="3" width="13" height="4" rx="1.4" stroke="currentColor" stroke-width="1.4"/>
+              <rect x="2.5" y="10" width="13" height="5" rx="1.4" stroke="currentColor" stroke-width="1.4"/>
+              <circle cx="5.5" cy="5" r="0.8" fill="currentColor"/>
+              <circle cx="5.5" cy="12.5" r="0.8" fill="currentColor"/>
+            </svg>
+            <span data-i18n="navProfiles">预设与游戏</span>
+          </button>
+          <button class="nav-item" data-tab="prefs" type="button">
+            <svg class="nav-icon" width="16" height="16" viewBox="0 0 18 18" fill="none">
+              <circle cx="9" cy="9" r="2.6" stroke="currentColor" stroke-width="1.4"/>
+              <path d="M9 2.2V3.8M9 14.2V15.8M2.2 9H3.8M14.2 9H15.8M4.2 4.2L5.3 5.3M12.7 12.7L13.8 13.8M13.8 4.2L12.7 5.3M5.3 12.7L4.2 13.8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+            </svg>
+            <span data-i18n="navPrefs">偏好设置</span>
+          </button>
+        </nav>
+
+        <div class="sidebar-footer">
+          <div class="conn-card">
+            <div class="conn-row">
+              <span class="conn-dot" id="connDot"></span>
+              <span class="conn-text" id="connText">桌面覆盖层已连接</span>
+            </div>
+            <div class="conn-meta" id="versionMeta">ACAJA v2.0.0</div>
+          </div>
+        </div>
+      </aside>
+
+      <!-- 中间主编辑面板 -->
+      <main class="inspector" id="inspector"></main>
+
+      <!-- 右侧常驻实时预览舞台 -->
+      <aside class="stage-dock" id="stageDock">
+        <div class="stage-card">
+          <div class="stage-top">
+            <div class="stage-label">
+              <span class="live-pulse"></span>
+              <span data-i18n="stageTitle">实时舞台</span>
+            </div>
+            <div class="zoom-group" id="zoomGroup">
+              <button class="zoom-btn active" data-zoom="1" type="button">1×</button>
+              <button class="zoom-btn" data-zoom="2" type="button">2×</button>
+              <button class="zoom-btn" data-zoom="4" type="button">4×</button>
+            </div>
+          </div>
+
+          <div class="stage-canvas-wrap" id="stageCanvasWrap">
+            <canvas id="stageCanvas"></canvas>
+            <span class="stage-hint" data-i18n="stageHint">点击画布测试开火扩散</span>
+          </div>
+
+          <div class="bg-switcher" id="bgSwitcher">
+            <button class="bg-chip active" data-bg="dark" type="button" data-i18n="bgDark">暗色网格</button>
+            <button class="bg-chip" data-bg="bright" type="button" data-i18n="bgBright">雪地高亮</button>
+            <button class="bg-chip" data-bg="sand" type="button" data-i18n="bgSand">战术沙地</button>
+            <button class="bg-chip" data-bg="check" type="button" data-i18n="bgCheck">棋盘透明</button>
+          </div>
+
+          <div class="stage-telemetry" id="stageTelemetry"></div>
+
+          <div class="stage-actions">
+            <button class="btn btn-primary flex-1" id="stageFireBtn" type="button" data-i18n="testFire">试射扩散</button>
+            <button class="btn btn-ghost" id="stageCenterBtn" type="button" data-i18n="centerQuick">屏幕居中</button>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- HSV 调色盘浮层 -->
+  <div class="color-popover hidden" id="colorPopover">
+    <canvas class="hsv-sv" id="hsvSvCanvas" width="224" height="148"></canvas>
+    <div class="hsv-hue-wrap">
+      <input type="range" class="hsv-hue" id="hsvHueSlider" min="0" max="359" value="0" />
+    </div>
+    <div class="hsv-row">
+      <span class="hsv-preview" id="hsvPreview"></span>
+      <input type="text" class="input hsv-hex" id="hsvHexInput" maxlength="7" spellcheck="false" />
+      <button class="btn btn-ghost btn-xs" id="hsvResetBtn" type="button">↺</button>
+    </div>
+    <div class="hsv-swatches" id="hsvSwatches"></div>
+  </div>
+
+  <!-- 轻提示 Toast -->
+  <div class="toast" id="toast"></div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

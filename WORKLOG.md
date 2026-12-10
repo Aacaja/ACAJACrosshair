@@ -6,6 +6,34 @@
 
 ---
 
+## [2026-12-09] v2.0.0：单 exe 透明双模式架构 + 内嵌 WebView2 现代工作室 UI 彻底重构
+
+状态：🚧 代码完成，本地 Windows 交叉类型检查 + 浏览器端 5 分区视觉/交互巡检全过；推送 CI 构建验证并发布 `v2.0.0`。
+
+干到哪了：
+- **单一可执行文件分发（告别双 exe 割裂）**：
+  - `Cargo.toml` 合并为唯一二进制 `acaja`（打包为 `ACAJA.exe`）；彻底移除 `acaja-ui.exe`、`gpui-kit` 依赖及 8.1 MB 字体子集。
+  - 入口 `src/main.rs` 实现透明双模式：默认启动后台常驻进程（Direct2D 覆盖层 + 托盘 + 热键 + RawInput + XInput，不初始化 WebView2，~15MB）；按需自拉起 `current_exe() --ui` 打开设置工作室，关窗即退出释放全部 UI/GPU 内存。
+  - 修复二次双击 `ACAJA.exe` 静默退出的痛点：已有实例时自动发送 `IpcCommand::OpenUi` 置顶唤起设置工作室。
+  - 开机自启升级为 `"<exe>" --silent`：静默驻留托盘并开启准星，不再开机弹窗糊脸。
+  - 托盘菜单增加「切换下一预设」与分隔线。
+- **修复核心 Win32 IPC 根因并彻底去轮询**：
+  - 定位并修复旧版 `WM_COPYDATA` 在 `PeekMessageW` 循环中处理的 Win32 缺陷（跨进程 `SendMessageTimeoutW` 为非队列消息，必须在 `main_wnd_proc` 内同步拷贝负载）；改为在 `main_wnd_proc` 即时收包入通道。
+  - 彻底删除 `cmd.json` 命令文件与每 0.5s 的 `app.json`/预设文件 `mtime` 磁盘轮询，统一收敛为结构化 `IpcCommand` 协议（`OpenUi` / `ToggleVisible` / `SetVisible` / `ReloadStore` / `ActivatePreset` / `FireTest` / `Quit`）+ `IPC_TAG_QUERY_VISIBLE`。
+  - 修复手柄右扳机开火未判断 `gamepad.fire_expand` 开关的小问题。
+- **全新内嵌 WebView2 工作室前端（克制现代工作室风）**：
+  - `src/ui/mod.rs`（~480 行替换原 4,143 行 GPUI 巨石）：`tao 0.38` 无边框透明窗 + `wry 0.58` WebView2（数据目录隔离在 `%APPDATA%/ACAJACrosshair/webview2`，绝不污染 exe 目录）+ `src/system/windowfx.rs`（Win11 DWM Acrylic/Mica + Win10 WCA 亚克力回退 + 圆角暗黑边框）+ 缺 WebView2 运行时一键引导下载弹窗。
+  - `ui/{index.html,styles.css,app.js,preview.js,i18n.js}` 嵌入二进制经 `acaja` 自定义协议零延迟加载：
+    - **所见即所得**：任何改动 35ms 节流直推桌面准星 + 350ms 防抖自动原子落盘 + `Ctrl+Z` 40 步撤销栈 + 一键重置；彻底取消「应用 vs 关闭」割裂语义。
+    - **常驻右侧实时舞台**：像素级对齐 `overlay::shapes` 的 22 形状渲染器、4 种场景底图切换（暗色网格/雪地高亮/战术沙地/棋盘透明）、1×/2×/4× 缩放、点击画布或「试射扩散」同时在舞台与真实桌面触发扩散回弹动画。
+    - **信息架构由 8 页收敛为 5 大直觉分区**：准星设计（含矢量/图片模式切换、响应式 22 形状库、HSV 二维调色盘、四象限独立配色、8 套模板）、动态与定位（含多显示器几何中心修复 `rect_center()`、D-Pad 像素微调）、控制联动（快捷键录制 + 交互式手柄按键高亮图示）、预设与游戏（带实时缩略图卡片 + 扫描当前运行窗口 `running_window_exes()` 一键游戏绑定）、偏好设置（开机静默自启、语言、窗口材质与通透度、彻底退出）。
+
+验证：
+- `ACAJA_SKIP_WINRES=1 cargo check --target x86_64-pc-windows-msvc --all-targets`：0 错误、0 告警。
+- 浏览器端 1160×760 & 960×700 双语视觉/交互巡检：修复首轮发现的 4 项细节后全部通过，0 控制台报错、0 水平溢出。
+
+---
+
 ## [2026-10-22] v1.3.0：设置界面完整迁移到 GPUI Kit（全功能）
 
 状态：✅ 代码完成（本地类型校验通过；CI/实机验证后发版）。

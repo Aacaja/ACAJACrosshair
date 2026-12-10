@@ -162,6 +162,77 @@ pub fn foreground_exe(hwnd: HWND) -> Option<String> {
     if exe.is_empty() { None } else { Some(exe) }
 }
 
+/// 当前正在运行且有可见顶层窗口的应用（供游戏绑定一键选择）
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct RunningApp {
+    pub exe: String,
+    pub title: String,
+}
+
+/// 枚举当前桌面上可见的用户窗口进程（去重、排除系统壳层与 ACAJA 自身）
+pub fn running_window_exes() -> Vec<RunningApp> {
+    use std::collections::BTreeMap;
+    use windows::Win32::Foundation::{BOOL, LPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetWindowTextLengthW, GetWindowTextW, IsWindowVisible,
+    };
+
+    const IGNORED: &[&str] = &[
+        "acaja.exe",
+        "explorer.exe",
+        "textinputhost.exe",
+        "applicationframehost.exe",
+        "shellexperiencehost.exe",
+        "searchhost.exe",
+        "startmenuexperiencehost.exe",
+        "systemsettings.exe",
+        "lockapp.exe",
+        "nvidia overlay.exe",
+    ];
+
+    struct Ctx {
+        seen: BTreeMap<String, String>,
+    }
+
+    unsafe extern "system" fn cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        if !unsafe { IsWindowVisible(hwnd) }.as_bool() {
+            return BOOL(1);
+        }
+        let len = unsafe { GetWindowTextLengthW(hwnd) };
+        if len <= 0 {
+            return BOOL(1);
+        }
+        let mut buf = vec![0u16; (len as usize).min(255) + 1];
+        let n = unsafe { GetWindowTextW(hwnd, &mut buf) };
+        if n <= 0 {
+            return BOOL(1);
+        }
+        let title = String::from_utf16_lossy(&buf[..n as usize]).trim().to_string();
+        if title.is_empty() {
+            return BOOL(1);
+        }
+        if let Some(path) = window_process_path(hwnd) {
+            if let Some(exe_raw) = path.rsplit('\\').next() {
+                let exe = exe_raw.to_ascii_lowercase();
+                if !exe.is_empty() && !IGNORED.contains(&exe.as_str()) {
+                    let ctx = unsafe { &mut *(lparam.0 as *mut Ctx) };
+                    ctx.seen.entry(exe).or_insert(title);
+                }
+            }
+        }
+        BOOL(1)
+    }
+
+    let mut ctx = Ctx { seen: BTreeMap::new() };
+    unsafe {
+        let _ = EnumWindows(Some(cb), LPARAM(&mut ctx as *mut Ctx as isize));
+    }
+    ctx.seen
+        .into_iter()
+        .map(|(exe, title)| RunningApp { exe, title })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
 
