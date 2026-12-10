@@ -8,7 +8,7 @@
 
 ## [2026-12-09] v2.0.0：单 exe 透明双模式架构 + 内嵌 WebView2 现代工作室 UI 彻底重构
 
-状态：🚧 代码完成，本地 Windows 交叉类型检查 + 浏览器端 5 分区视觉/交互巡检全过；推送 CI 构建验证并发布 `v2.0.0`。
+状态：✅ 完成（Windows CI 52 单测全过、零告警，Release `v2.0.0` 发布）。
 
 干到哪了：
 - **单一可执行文件分发（告别双 exe 割裂）**：
@@ -28,9 +28,11 @@
     - **常驻右侧实时舞台**：像素级对齐 `overlay::shapes` 的 22 形状渲染器、4 种场景底图切换（暗色网格/雪地高亮/战术沙地/棋盘透明）、1×/2×/4× 缩放、点击画布或「试射扩散」同时在舞台与真实桌面触发扩散回弹动画。
     - **信息架构由 8 页收敛为 5 大直觉分区**：准星设计（含矢量/图片模式切换、响应式 22 形状库、HSV 二维调色盘、四象限独立配色、8 套模板）、动态与定位（含多显示器几何中心修复 `rect_center()`、D-Pad 像素微调）、控制联动（快捷键录制 + 交互式手柄按键高亮图示）、预设与游戏（带实时缩略图卡片 + 扫描当前运行窗口 `running_window_exes()` 一键游戏绑定）、偏好设置（开机静默自启、语言、窗口材质与通透度、彻底退出）。
 
-验证：
-- `ACAJA_SKIP_WINRES=1 cargo check --target x86_64-pc-windows-msvc --all-targets`：0 错误、0 告警。
+验证证据：
+- 本地 `ACAJA_SKIP_WINRES=1 cargo check --target x86_64-pc-windows-msvc --all-targets`：0 错误、0 告警。
 - 浏览器端 1160×760 & 960×700 双语视觉/交互巡检：修复首轮发现的 4 项细节后全部通过，0 控制台报错、0 水平溢出。
+- Windows CI run [`48466401121`](https://github.com/Aacaja/ACAJACrosshair/actions/runs/48466401121) success（3m19s；`test result: ok. 52 passed; 0 failed`，零告警）。
+- 产物：单一 **`ACAJA.exe` 3.43 MB**（原双 exe 合计 39.1 MB，缩小 **11.4×**）/ **`ACAJA-v2.0.0-x64.zip` 1.39 MB**（原 17 MB）。
 
 ---
 
