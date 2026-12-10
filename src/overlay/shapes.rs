@@ -110,8 +110,13 @@ pub fn build(shape: Shape, p: &ShapeParams) -> Option<ShapeGeom> {
             arms_quad(&mut prims, g, s);
         }
         Shape::HollowSquare => {
-            let s = p.size + p.expand;
-            prims.push(Prim::RectStroke { cx: 0.0, cy: 0.0, w: s, h: s, slot: SLOT_MAIN });
+            // 四边分色：水平边两端各外延半个线宽，确保四角无缝衔接
+            let h = (p.size + p.expand) / 2.0;
+            let e = p.thickness * 0.5;
+            prims.push(Prim::Line { x1: -h - e, y1: -h, x2: h + e, y2: -h, slot: SLOT_TOP });
+            prims.push(Prim::Line { x1: -h - e, y1: h, x2: h + e, y2: h, slot: SLOT_BOTTOM });
+            prims.push(Prim::Line { x1: -h, y1: -h, x2: -h, y2: h, slot: SLOT_LEFT });
+            prims.push(Prim::Line { x1: h, y1: -h, x2: h, y2: h, slot: SLOT_RIGHT });
         }
         Shape::HollowCrossDot => {
             let s = p.arm() + p.expand;
@@ -142,27 +147,29 @@ pub fn build(shape: Shape, p: &ShapeParams) -> Option<ShapeGeom> {
             joint_dot(&mut prims, 0.0, -h, p.thickness, SLOT_LEFT);
         }
         Shape::TShape => {
+            // 左臂 / 右臂 / 竖杆独立分色
             let s = p.size + p.expand;
             let h = s * 0.5;
-            prims.push(Prim::Line { x1: -s, y1: -h, x2: s, y2: -h, slot: SLOT_MAIN });
-            prims.push(Prim::Line { x1: 0.0, y1: -h, x2: 0.0, y2: h, slot: SLOT_MAIN });
+            prims.push(Prim::Line { x1: -s, y1: -h, x2: 0.0, y2: -h, slot: SLOT_LEFT });
+            prims.push(Prim::Line { x1: 0.0, y1: -h, x2: s, y2: -h, slot: SLOT_RIGHT });
+            prims.push(Prim::Line { x1: 0.0, y1: -h, x2: 0.0, y2: h, slot: SLOT_BOTTOM });
         }
         Shape::Brackets => {
-            // 四角括号
+            // 四角括号：左上(TOP) / 右上(RIGHT) / 左下(LEFT) / 右下(BOTTOM) 四象限独立配色
             let s = p.size + p.expand;
             let g = s * 0.35;
             // 左上
-            prims.push(Prim::Line { x1: -s, y1: -g, x2: -s, y2: -s, slot: SLOT_MAIN });
-            prims.push(Prim::Line { x1: -g, y1: -s, x2: -s, y2: -s, slot: SLOT_MAIN });
+            prims.push(Prim::Line { x1: -s, y1: -g, x2: -s, y2: -s, slot: SLOT_TOP });
+            prims.push(Prim::Line { x1: -g, y1: -s, x2: -s, y2: -s, slot: SLOT_TOP });
             // 右上
-            prims.push(Prim::Line { x1: g, y1: -s, x2: s, y2: -s, slot: SLOT_MAIN });
-            prims.push(Prim::Line { x1: s, y1: -g, x2: s, y2: -s, slot: SLOT_MAIN });
+            prims.push(Prim::Line { x1: g, y1: -s, x2: s, y2: -s, slot: SLOT_RIGHT });
+            prims.push(Prim::Line { x1: s, y1: -g, x2: s, y2: -s, slot: SLOT_RIGHT });
             // 左下
-            prims.push(Prim::Line { x1: -s, y1: g, x2: -s, y2: s, slot: SLOT_MAIN });
-            prims.push(Prim::Line { x1: -g, y1: s, x2: -s, y2: s, slot: SLOT_MAIN });
+            prims.push(Prim::Line { x1: -s, y1: g, x2: -s, y2: s, slot: SLOT_LEFT });
+            prims.push(Prim::Line { x1: -g, y1: s, x2: -s, y2: s, slot: SLOT_LEFT });
             // 右下
-            prims.push(Prim::Line { x1: g, y1: s, x2: s, y2: s, slot: SLOT_MAIN });
-            prims.push(Prim::Line { x1: s, y1: g, x2: s, y2: s, slot: SLOT_MAIN });
+            prims.push(Prim::Line { x1: g, y1: s, x2: s, y2: s, slot: SLOT_BOTTOM });
+            prims.push(Prim::Line { x1: s, y1: g, x2: s, y2: s, slot: SLOT_BOTTOM });
         }
         Shape::Triangle => {
             let s = p.size + p.expand;
@@ -180,21 +187,23 @@ pub fn build(shape: Shape, p: &ShapeParams) -> Option<ShapeGeom> {
             prims.push(Prim::Dot { cx: 0.0, cy: 0.0, r: p.dot / 2.0, slot: SLOT_MAIN });
         }
         Shape::XShape => {
-            // X 形：两条对角线（十字旋转 45° 的等效），主色
+            // X 形：四条放射对角臂，按四象限独立配色（左上/右上/左下/右下）
             let s = p.size + p.expand;
-            prims.push(Prim::Line { x1: -s, y1: -s, x2: s, y2: s, slot: SLOT_MAIN });
-            prims.push(Prim::Line { x1: -s, y1: s, x2: s, y2: -s, slot: SLOT_MAIN });
+            prims.push(Prim::Line { x1: -s, y1: -s, x2: 0.0, y2: 0.0, slot: SLOT_TOP });
+            prims.push(Prim::Line { x1: s, y1: -s, x2: 0.0, y2: 0.0, slot: SLOT_RIGHT });
+            prims.push(Prim::Line { x1: -s, y1: s, x2: 0.0, y2: 0.0, slot: SLOT_LEFT });
+            prims.push(Prim::Line { x1: s, y1: s, x2: 0.0, y2: 0.0, slot: SLOT_BOTTOM });
         }
         Shape::RingDot => {
-            // 圆环 + 中心点（狙击风格）
-            prims.push(Prim::Ring { cx: 0.0, cy: 0.0, r: (p.size + p.expand) / 2.0, slot: SLOT_MAIN });
-            prims.push(Prim::Dot { cx: 0.0, cy: 0.0, r: p.dot / 2.0, slot: SLOT_MAIN });
+            // 圆环 + 中心点（狙击风格）：外环 TOP，中心点 BOTTOM
+            prims.push(Prim::Ring { cx: 0.0, cy: 0.0, r: (p.size + p.expand) / 2.0, slot: SLOT_TOP });
+            prims.push(Prim::Dot { cx: 0.0, cy: 0.0, r: p.dot / 2.0, slot: SLOT_BOTTOM });
         }
         Shape::DoubleRing => {
-            // 双圆环：外环 size，内环 0.6×size
+            // 双圆环：外环 TOP，内环 BOTTOM
             let r = (p.size + p.expand) / 2.0;
-            prims.push(Prim::Ring { cx: 0.0, cy: 0.0, r, slot: SLOT_MAIN });
-            prims.push(Prim::Ring { cx: 0.0, cy: 0.0, r: r * 0.6, slot: SLOT_MAIN });
+            prims.push(Prim::Ring { cx: 0.0, cy: 0.0, r, slot: SLOT_TOP });
+            prims.push(Prim::Ring { cx: 0.0, cy: 0.0, r: r * 0.6, slot: SLOT_BOTTOM });
         }
         Shape::CircleCross => {
             // 圆环 + 内十字（实心短臂，不触环）
@@ -222,13 +231,13 @@ pub fn build(shape: Shape, p: &ShapeParams) -> Option<ShapeGeom> {
             joint_dot(&mut prims, 0.0, h, p.thickness, SLOT_LEFT);
         }
         Shape::CornerDots => {
-            // 四角圆点（括号的圆点版）
+            // 四角圆点：左上(TOP) / 右上(RIGHT) / 左下(LEFT) / 右下(BOTTOM)
             let s = p.size * 0.7 + p.expand;
             let r = (p.dot.max(2.0)) / 2.0;
-            prims.push(Prim::Dot { cx: -s, cy: -s, r, slot: SLOT_MAIN });
-            prims.push(Prim::Dot { cx: s, cy: -s, r, slot: SLOT_MAIN });
-            prims.push(Prim::Dot { cx: -s, cy: s, r, slot: SLOT_MAIN });
-            prims.push(Prim::Dot { cx: s, cy: s, r, slot: SLOT_MAIN });
+            prims.push(Prim::Dot { cx: -s, cy: -s, r, slot: SLOT_TOP });
+            prims.push(Prim::Dot { cx: s, cy: -s, r, slot: SLOT_RIGHT });
+            prims.push(Prim::Dot { cx: -s, cy: s, r, slot: SLOT_LEFT });
+            prims.push(Prim::Dot { cx: s, cy: s, r, slot: SLOT_BOTTOM });
         }
         Shape::CustomImage => return None,
     }
@@ -406,6 +415,18 @@ mod tests {
         let g = build(Shape::Brackets, &params()).unwrap();
         assert_eq!(g.prims.len(), 8);
         assert!((g.max_x - 20.0).abs() < 3.0);
+        let slots: Vec<u8> = g
+            .prims
+            .iter()
+            .map(|p| match p {
+                Prim::Line { slot, .. } => *slot,
+                _ => unreachable!(),
+            })
+            .collect();
+        assert!(slots.contains(&SLOT_TOP));
+        assert!(slots.contains(&SLOT_RIGHT));
+        assert!(slots.contains(&SLOT_LEFT));
+        assert!(slots.contains(&SLOT_BOTTOM));
     }
 
     #[test]

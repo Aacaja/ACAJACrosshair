@@ -6,6 +6,23 @@
 
 ---
 
+## [2026-12-09] v2.0.1：修复托盘重开设置窗 + 四角括号等形状四象限独立配色
+
+状态：🚧 代码完成，本地 Windows 交叉类型检查通过，推送 CI 并发布 `v2.0.1`。
+
+修复项：
+1. **关闭设置窗口后无法从右下角托盘重开软件**：
+   - 将 `WM_TRAYICON` 捕获移入 `main_wnd_proc`（经通道分发），确保 Windows 10/11 任何消息派发路径都不丢托盘点击；
+   - **左键单击 / 双击托盘图标**直接打开或置顶 ACAJA Studio（中键切换准星显隐，右键弹出完整菜单），增加 900ms 防抖避免双击重复拉起；
+   - `find_ui_window()` 增加 `IsWindowVisible` + 进程名校验，防止误匹配隐藏/关闭中窗口或同名标签；拉起前调用 `AllowSetForegroundWindow(ASFW_ANY)`、窗口显示时调用 `SetForegroundWindow`；
+   - 关闭设置窗口时立即隐藏窗口、`CloseHandle` 立刻释放单实例互斥体、跳过退场阶段 `evaluate_script`，并在前端为关闭前 `flushSave()` 加 250ms 超时兜底。
+2. **四角括号等形状开启「四象限独立配色」无效**：
+   - 同步升级 `src/overlay/shapes.rs` 与 `ui/preview.js`：为 `Brackets`（四角括号）、`CornerDots`（四角圆点）、`XShape`（X 形）、`HollowSquare`（空心方框）、`TShape`（T 形）、`RingDot`（狙击圆环）、`DoubleRing`（双圆环）补齐四象限/分区槽位；
+   - 前端颜色面板按当前形状自动切换直观标签（四角类显示「左上 / 右上 / 左下 / 右下」，环类显示「外环 / 内环·中心」，十字类显示「上 / 下 / 左 / 右」）；
+   - 补齐 `brackets_have_eight_lines` 单测的四象限槽位断言。
+
+---
+
 ## [2026-12-09] v2.0.0：单 exe 透明双模式架构 + 内嵌 WebView2 现代工作室 UI 彻底重构
 
 状态：✅ 完成（Windows CI 52 单测全过、零告警，Release `v2.0.0` 发布）。

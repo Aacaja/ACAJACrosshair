@@ -20,16 +20,16 @@ use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, GetCursorPos, PeekMessageW,
     RegisterClassW, TranslateMessage, MSG, PM_REMOVE, WINDOW_EX_STYLE, WINDOW_STYLE,
-    WM_CONTEXTMENU, WM_COPYDATA, WM_HOTKEY, WM_INPUT, WM_LBUTTONDBLCLK, WM_QUIT, WM_RBUTTONUP,
-    WNDCLASSW, WNDCLASS_STYLES, WS_POPUP,
+    WM_CONTEXTMENU, WM_COPYDATA, WM_HOTKEY, WM_INPUT, WM_LBUTTONDBLCLK, WM_LBUTTONUP,
+    WM_MBUTTONUP, WM_QUIT, WM_RBUTTONUP, WNDCLASSW, WNDCLASS_STYLES, WS_POPUP,
 };
 
 use crate::config::{migrate_legacy, Preset, PresetStore};
 use crate::input::gamepad::{start_gamepad, GameEvent, RuntimeGamepadCfg};
 use crate::input::raw_mouse::{handle_raw_input, register_raw_mouse, RawMouseEvent};
 use crate::ipc::{
-    find_backend, focus_ui_window, send_command, CopyDataStruct, IpcCommand, IPC_TAG_COMMAND,
-    IPC_TAG_PRESET, IPC_TAG_QUERY_VISIBLE,
+    allow_child_foreground, find_backend, focus_ui_window, send_command, CopyDataStruct,
+    IpcCommand, IPC_TAG_COMMAND, IPC_TAG_PRESET, IPC_TAG_QUERY_VISIBLE,
 };
 use crate::overlay::OverlayHandle;
 use crate::state::{apply_ads_event, next_preset, snap_position, AppState, SharedPreset};
@@ -46,12 +46,14 @@ use crate::{APP_NAME, VERSION};
 const MAIN_CLASS: PCWSTR = w!("ACAJAMainWindow");
 
 // ===========================================================================
-// WndProc 共享通道（WM_COPYDATA 必须在 WndProc 回调期间立刻拷贝出字节）
+// WndProc 共享通道（WM_COPYDATA 与 WM_TRAYICON 在 WndProc 直接捕获，避免非队列消息丢失）
 // ===========================================================================
 
 static IPC_TX: OnceLock<Sender<(usize, String)>> = OnceLock::new();
+static TRAY_TX: OnceLock<Sender<u32>> = OnceLock::new();
 static VISIBLE_ATOMIC: AtomicBool = AtomicBool::new(true);
 static LAST_PANIC: Mutex<Option<String>> = Mutex::new(None);
+static LAST_UI_SPAWN: Mutex<Option<std::time::Instant>> = Mutex::new(None);
 
 unsafe extern "system" fn main_wnd_proc(
     hwnd: HWND,
@@ -79,6 +81,13 @@ unsafe extern "system" fn main_wnd_proc(
             }
             return LRESULT(1);
         }
+    }
+    if msg == WM_TRAYICON {
+        let what = (lparam.0 as u32) & 0xFFFF;
+        if let Some(tx) = TRAY_TX.get() {
+            let _ = tx.send(what);
+        }
+        return LRESULT(0);
     }
     unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
 }
@@ -360,16 +369,28 @@ fn create_message_window() -> HWND {
 
 /// 打开或聚焦设置工作室窗口（单 exe 自拉起 `current_exe() --ui`）。
 fn spawn_or_focus_ui(diag: bool) {
-    // 1) 若设置窗已打开，直接还原并置顶
+    // 1) 若设置窗已打开且可见，直接还原并置顶
     if focus_ui_window() {
         info!("设置窗口已存在，已置顶激活");
         return;
     }
-    // 2) 自拉起本程序 `--ui`
+    // 2) 防抖：避免双击托盘在 1 秒内并发拉起两个 `--ui` 进程
+    {
+        let mut last = LAST_UI_SPAWN.lock();
+        let now = std::time::Instant::now();
+        if let Some(prev) = *last {
+            if now.duration_since(prev) < std::time::Duration::from_millis(900) {
+                return;
+            }
+        }
+        *last = Some(now);
+    }
+    // 3) 自拉起本程序 `--ui`，并预先授予子进程前台焦点权限
     let Ok(exe) = std::env::current_exe() else {
         warn!("无法获取 current_exe 路径");
         return;
     };
+    allow_child_foreground();
     let mut cmd = std::process::Command::new(&exe);
     cmd.arg("--ui");
     if diag {
@@ -385,6 +406,46 @@ fn spawn_or_focus_ui(diag: bool) {
             );
         }
     }
+}
+
+/// 处理系统托盘图标点击/右键事件；返回 true 表示请求退出程序。
+fn handle_tray_event(state: &mut MainState, what: u32) -> bool {
+    if what == WM_LBUTTONUP || what == WM_LBUTTONDBLCLK {
+        // 左键单击或双击托盘图标均打开/置顶设置工作室（符合 Windows 桌面软件直觉）
+        spawn_or_focus_ui(state.diag);
+        return false;
+    }
+    if what == WM_MBUTTONUP {
+        // 中键快捷切换准星显隐
+        state.toggle_visible();
+        return false;
+    }
+    if what == WM_RBUTTONUP || what == WM_CONTEXTMENU {
+        let lang = state.store.lock().app.lang();
+        let labels = [
+            t(lang, "tray_settings"),
+            t(lang, "tray_toggle"),
+            t(lang, "tray_next_preset"),
+            t(lang, "tray_quit"),
+        ];
+        let mut pt = windows::Win32::Foundation::POINT::default();
+        let _ = unsafe { GetCursorPos(&mut pt) };
+        let cmd = state
+            .tray
+            .as_mut()
+            .and_then(|tr| tr.popup_menu(pt.x, pt.y, state.hwnd, labels));
+        match cmd {
+            Some(CMD_SETTINGS) => spawn_or_focus_ui(state.diag),
+            Some(CMD_TOGGLE) => state.toggle_visible(),
+            Some(CMD_NEXT_PRESET) => state.cycle_preset(),
+            Some(CMD_QUIT) => {
+                info!("托盘退出");
+                return true;
+            }
+            _ => {}
+        }
+    }
+    false
 }
 
 fn handle_fg_event(state: &mut MainState, fg: FgEvent) {
@@ -439,38 +500,6 @@ fn pump_message_batch(state: &mut MainState, quit: &Arc<AtomicBool>) -> bool {
                         state.toggle_visible();
                     } else if id == HOTKEY_ID_NEXT_PRESET {
                         state.cycle_preset();
-                    }
-                }
-                WM_TRAYICON => {
-                    let what = (msg.lParam.0 as u32) & 0xFFFF;
-                    if what == WM_LBUTTONDBLCLK {
-                        state.toggle_visible();
-                    } else if what == WM_RBUTTONUP || what == WM_CONTEXTMENU {
-                        let lang = state.store.lock().app.lang();
-                        let labels = [
-                            t(lang, "tray_settings"),
-                            t(lang, "tray_toggle"),
-                            t(lang, "tray_next_preset"),
-                            t(lang, "tray_quit"),
-                        ];
-                        let mut pt = windows::Win32::Foundation::POINT::default();
-                        let _ = GetCursorPos(&mut pt);
-                        let cmd = state
-                            .tray
-                            .as_mut()
-                            .and_then(|tr| tr.popup_menu(pt.x, pt.y, state.hwnd, labels));
-                        match cmd {
-                            Some(CMD_SETTINGS) => spawn_or_focus_ui(state.diag),
-                            Some(CMD_TOGGLE) => state.toggle_visible(),
-                            Some(CMD_NEXT_PRESET) => state.cycle_preset(),
-                            Some(CMD_QUIT) => {
-                                info!("托盘退出");
-                                quit.store(true, Ordering::SeqCst);
-                                exit_now = true;
-                                break;
-                            }
-                            _ => {}
-                        }
                     }
                 }
                 WM_INPUT => {
@@ -606,9 +635,11 @@ pub fn run(silent: bool, diag: bool) {
     }
     let _mutex_guard = mutex;
 
-    // 初始化 IPC 接收通道
+    // 初始化 IPC 与托盘接收通道
     let (ipc_tx, ipc_rx): (Sender<(usize, String)>, Receiver<(usize, String)>) = unbounded();
     let _ = IPC_TX.set(ipc_tx);
+    let (tray_tx, tray_rx): (Sender<u32>, Receiver<u32>) = unbounded();
+    let _ = TRAY_TX.set(tray_tx);
 
     // ---- 配置迁移 + 仓库 ----
     let appdata = match crate::appdata_dir() {
@@ -716,6 +747,18 @@ pub fn run(silent: bool, diag: bool) {
             caught_panics = 0;
         }
         if exit_now {
+            break;
+        }
+
+        // 消费托盘事件（来自 main_wnd_proc 的 WM_TRAYICON）
+        let mut quit_by_tray = false;
+        while let Ok(what) = tray_rx.try_recv() {
+            if handle_tray_event(&mut state, what) {
+                quit_by_tray = true;
+                break;
+            }
+        }
+        if quit_by_tray {
             break;
         }
 

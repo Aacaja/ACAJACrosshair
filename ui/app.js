@@ -450,6 +450,42 @@ function renderImageCardHtml(p) {
   `;
 }
 
+function quadSlotsForShape(shape) {
+  if (shape === 'brackets' || shape === 'corner_dots' || shape === 'x_shape') {
+    return [
+      ['colors.top', 'colorTL'],
+      ['colors.right', 'colorTR'],
+      ['colors.left', 'colorBL'],
+      ['colors.bottom', 'colorBR'],
+    ];
+  }
+  if (shape === 'ring_dot' || shape === 'double_ring') {
+    return [
+      ['colors.top', 'colorOuter'],
+      ['colors.bottom', 'colorInner'],
+    ];
+  }
+  if (shape === 'chevron' || shape === 'chevron_down' || shape === 'v_shape') {
+    return [
+      ['colors.left', 'colorLeft'],
+      ['colors.right', 'colorRight'],
+    ];
+  }
+  if (shape === 't_shape') {
+    return [
+      ['colors.left', 'colorLeft'],
+      ['colors.right', 'colorRight'],
+      ['colors.bottom', 'colorBottom'],
+    ];
+  }
+  return [
+    ['colors.top', 'colorTop'],
+    ['colors.bottom', 'colorBottom'],
+    ['colors.left', 'colorLeft'],
+    ['colors.right', 'colorRight'],
+  ];
+}
+
 function renderVectorDesignHtml(p, showGap, showDot) {
   const vectorShapes = ALL_SHAPES.filter((s) => s !== 'custom_image');
   return `
@@ -494,12 +530,7 @@ function renderVectorDesignHtml(p, showGap, showDot) {
           </div>`
             : `
           <div class="quad-grid">
-            ${[
-              ['colors.top', 'colorTop'],
-              ['colors.bottom', 'colorBottom'],
-              ['colors.left', 'colorLeft'],
-              ['colors.right', 'colorRight'],
-            ]
+            ${quadSlotsForShape(p.shape)
               .map(
                 ([path, k]) => `
               <div class="quad-item">
@@ -1626,8 +1657,10 @@ function initShellEvents() {
   document.getElementById('winMinBtn').addEventListener('click', () => invoke('window_action', { action: 'minimize' }));
   document.getElementById('winMaxBtn').addEventListener('click', () => invoke('window_action', { action: 'maximize' }));
   document.getElementById('winCloseBtn').addEventListener('click', async () => {
-    await flushSave();
-    invoke('window_action', { action: 'close' });
+    try {
+      await Promise.race([flushSave(), new Promise((r) => setTimeout(r, 250))]);
+    } catch {}
+    invoke('window_action', { action: 'close' }).catch(() => {});
   });
 
   // 顶部快捷预设下拉

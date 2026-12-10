@@ -172,8 +172,12 @@ function buildPrims(shape, p) {
       armsQuad(effGap, size + expand);
       break;
     case 'hollow_square': {
-      const s = size + expand;
-      prims.push({ k: 'rectStroke', cx: 0, cy: 0, w: s, h: s, slot: SLOT_MAIN });
+      const h = (size + expand) / 2;
+      const e = thickness * 0.5;
+      prims.push({ k: 'line', x1: -h - e, y1: -h, x2: h + e, y2: -h, slot: SLOT_TOP });
+      prims.push({ k: 'line', x1: -h - e, y1: h, x2: h + e, y2: h, slot: SLOT_BOTTOM });
+      prims.push({ k: 'line', x1: -h, y1: -h, x2: -h, y2: h, slot: SLOT_LEFT });
+      prims.push({ k: 'line', x1: h, y1: -h, x2: h, y2: h, slot: SLOT_RIGHT });
       break;
     }
     case 'hollow_cross_dot':
@@ -203,21 +207,22 @@ function buildPrims(shape, p) {
     case 't_shape': {
       const s = size + expand;
       const h = s * 0.5;
-      prims.push({ k: 'line', x1: -s, y1: -h, x2: s, y2: -h, slot: SLOT_MAIN });
-      prims.push({ k: 'line', x1: 0, y1: -h, x2: 0, y2: h, slot: SLOT_MAIN });
+      prims.push({ k: 'line', x1: -s, y1: -h, x2: 0, y2: -h, slot: SLOT_LEFT });
+      prims.push({ k: 'line', x1: 0, y1: -h, x2: s, y2: -h, slot: SLOT_RIGHT });
+      prims.push({ k: 'line', x1: 0, y1: -h, x2: 0, y2: h, slot: SLOT_BOTTOM });
       break;
     }
     case 'brackets': {
       const s = size + expand;
       const g = s * 0.35;
-      prims.push({ k: 'line', x1: -s, y1: -g, x2: -s, y2: -s, slot: SLOT_MAIN });
-      prims.push({ k: 'line', x1: -g, y1: -s, x2: -s, y2: -s, slot: SLOT_MAIN });
-      prims.push({ k: 'line', x1: g, y1: -s, x2: s, y2: -s, slot: SLOT_MAIN });
-      prims.push({ k: 'line', x1: s, y1: -g, x2: s, y2: -s, slot: SLOT_MAIN });
-      prims.push({ k: 'line', x1: -s, y1: g, x2: -s, y2: s, slot: SLOT_MAIN });
-      prims.push({ k: 'line', x1: -g, y1: s, x2: -s, y2: s, slot: SLOT_MAIN });
-      prims.push({ k: 'line', x1: g, y1: s, x2: s, y2: s, slot: SLOT_MAIN });
-      prims.push({ k: 'line', x1: s, y1: g, x2: s, y2: s, slot: SLOT_MAIN });
+      prims.push({ k: 'line', x1: -s, y1: -g, x2: -s, y2: -s, slot: SLOT_TOP });
+      prims.push({ k: 'line', x1: -g, y1: -s, x2: -s, y2: -s, slot: SLOT_TOP });
+      prims.push({ k: 'line', x1: g, y1: -s, x2: s, y2: -s, slot: SLOT_RIGHT });
+      prims.push({ k: 'line', x1: s, y1: -g, x2: s, y2: -s, slot: SLOT_RIGHT });
+      prims.push({ k: 'line', x1: -s, y1: g, x2: -s, y2: s, slot: SLOT_LEFT });
+      prims.push({ k: 'line', x1: -g, y1: s, x2: -s, y2: s, slot: SLOT_LEFT });
+      prims.push({ k: 'line', x1: g, y1: s, x2: s, y2: s, slot: SLOT_BOTTOM });
+      prims.push({ k: 'line', x1: s, y1: g, x2: s, y2: s, slot: SLOT_BOTTOM });
       break;
     }
     case 'triangle': {
@@ -239,18 +244,20 @@ function buildPrims(shape, p) {
       break;
     case 'x_shape': {
       const s = size + expand;
-      prims.push({ k: 'line', x1: -s, y1: -s, x2: s, y2: s, slot: SLOT_MAIN });
-      prims.push({ k: 'line', x1: -s, y1: s, x2: s, y2: -s, slot: SLOT_MAIN });
+      prims.push({ k: 'line', x1: -s, y1: -s, x2: 0, y2: 0, slot: SLOT_TOP });
+      prims.push({ k: 'line', x1: s, y1: -s, x2: 0, y2: 0, slot: SLOT_RIGHT });
+      prims.push({ k: 'line', x1: -s, y1: s, x2: 0, y2: 0, slot: SLOT_LEFT });
+      prims.push({ k: 'line', x1: s, y1: s, x2: 0, y2: 0, slot: SLOT_BOTTOM });
       break;
     }
     case 'ring_dot':
-      prims.push({ k: 'ring', cx: 0, cy: 0, r: (size + expand) / 2, slot: SLOT_MAIN });
-      prims.push({ k: 'dot', cx: 0, cy: 0, r: dot / 2, slot: SLOT_MAIN });
+      prims.push({ k: 'ring', cx: 0, cy: 0, r: (size + expand) / 2, slot: SLOT_TOP });
+      prims.push({ k: 'dot', cx: 0, cy: 0, r: dot / 2, slot: SLOT_BOTTOM });
       break;
     case 'double_ring': {
       const r = (size + expand) / 2;
-      prims.push({ k: 'ring', cx: 0, cy: 0, r, slot: SLOT_MAIN });
-      prims.push({ k: 'ring', cx: 0, cy: 0, r: r * 0.6, slot: SLOT_MAIN });
+      prims.push({ k: 'ring', cx: 0, cy: 0, r, slot: SLOT_TOP });
+      prims.push({ k: 'ring', cx: 0, cy: 0, r: r * 0.6, slot: SLOT_BOTTOM });
       break;
     }
     case 'circle_cross': {
@@ -280,10 +287,10 @@ function buildPrims(shape, p) {
     case 'corner_dots': {
       const s = size * 0.7 + expand;
       const r = Math.max(dot, 2) / 2;
-      prims.push({ k: 'dot', cx: -s, cy: -s, r, slot: SLOT_MAIN });
-      prims.push({ k: 'dot', cx: s, cy: -s, r, slot: SLOT_MAIN });
-      prims.push({ k: 'dot', cx: -s, cy: s, r, slot: SLOT_MAIN });
-      prims.push({ k: 'dot', cx: s, cy: s, r, slot: SLOT_MAIN });
+      prims.push({ k: 'dot', cx: -s, cy: -s, r, slot: SLOT_TOP });
+      prims.push({ k: 'dot', cx: s, cy: -s, r, slot: SLOT_RIGHT });
+      prims.push({ k: 'dot', cx: -s, cy: s, r, slot: SLOT_LEFT });
+      prims.push({ k: 'dot', cx: s, cy: s, r, slot: SLOT_BOTTOM });
       break;
     }
     default:

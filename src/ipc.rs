@@ -10,8 +10,9 @@
 use serde::{Deserialize, Serialize};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{
-    AllowSetForegroundWindow, FindWindowW, IsIconic, SendMessageTimeoutW, SetForegroundWindow,
-    ShowWindow, ASFW_ANY, SMTO_ABORTIFHUNG, SMTO_BLOCK, SW_RESTORE, SW_SHOW, WM_COPYDATA,
+    AllowSetForegroundWindow, FindWindowW, IsIconic, IsWindowVisible, SendMessageTimeoutW,
+    SetForegroundWindow, ShowWindow, ASFW_ANY, SMTO_ABORTIFHUNG, SMTO_BLOCK, SW_RESTORE, SW_SHOW,
+    WM_COPYDATA,
 };
 
 /// 后台进程隐藏消息窗口标题（FindWindow 依据）
@@ -61,14 +62,44 @@ pub fn find_backend() -> Option<HWND> {
     find_window_by_title(BACKEND_WINDOW_TITLE)
 }
 
-/// 查找已打开的设置工作室窗口
+/// 查找已打开且可见的本程序设置工作室窗口（排除隐藏/正在销毁或同名浏览器标签）
 pub fn find_ui_window() -> Option<HWND> {
-    find_window_by_title(UI_WINDOW_TITLE)
+    let hwnd = find_window_by_title(UI_WINDOW_TITLE)?;
+    if !unsafe { IsWindowVisible(hwnd) }.as_bool() {
+        return None;
+    }
+    // 校验该窗口属于本程序自身，避免误匹配同名浏览器或编辑器窗口
+    if let (Ok(self_exe), Some(win_exe)) = (
+        std::env::current_exe(),
+        crate::system::foreground::window_process_path(hwnd),
+    ) {
+        let self_name = self_exe
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        let win_name = std::path::Path::new(&win_exe)
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        if !self_name.is_empty() && self_name != win_name {
+            return None;
+        }
+    }
+    Some(hwnd)
 }
 
 fn find_window_by_title(title: &str) -> Option<HWND> {
     let wide: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
     unsafe { FindWindowW(None, windows::core::PCWSTR(wide.as_ptr())).ok() }
+}
+
+/// 允许任意子进程抢占前台焦点（供拉起 `--ui` 前调用）
+pub fn allow_child_foreground() {
+    unsafe {
+        let _ = AllowSetForegroundWindow(ASFW_ANY);
+    }
 }
 
 /// 尝试将已打开的设置工作室窗口还原并置顶聚焦；若窗口存在返回 true。

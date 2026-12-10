@@ -136,9 +136,12 @@ pub fn run(diag: bool, standalone: bool) {
     if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
         info!("设置工作室已打开，尝试置顶聚焦");
         let _ = focus_ui_window();
+        if !mutex.is_invalid() {
+            let _ = unsafe { windows::Win32::Foundation::CloseHandle(mutex) };
+        }
         return;
     }
-    let _mutex_guard = mutex;
+    let mut mutex_handle = Some(mutex);
 
     // ---- 检查 WebView2 运行时 ----
     if let Err(err) = wry::webview_version() {
@@ -229,22 +232,26 @@ pub fn run(diag: bool, standalone: bool) {
         }
     };
 
-    // 页面开始加载后再显示窗口，避免初始白屏闪烁
+    // 页面开始加载后再显示窗口并显式前置聚焦
     window.set_visible(true);
     window.set_focus();
+    unsafe {
+        let _ = windows::Win32::UI::WindowsAndMessaging::SetForegroundWindow(hwnd);
+    }
 
     let mut last_live_push = std::time::Instant::now() - Duration::from_secs(1);
 
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
 
+        let mut trigger_exit = false;
         match event {
             Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => {
-                *control_flow = ControlFlow::Exit;
+                trigger_exit = true;
             }
             Event::UserEvent(UserEvent::BackendGone) => {
                 info!("检测到后台进程已退出，设置工作室随之关闭");
-                *control_flow = ControlFlow::Exit;
+                trigger_exit = true;
             }
             Event::UserEvent(UserEvent::IpcMessage(body)) => {
                 if let Some(should_exit) = handle_ipc(
@@ -255,11 +262,21 @@ pub fn run(diag: bool, standalone: bool) {
                     &mut last_live_push,
                 ) {
                     if should_exit {
-                        *control_flow = ControlFlow::Exit;
+                        trigger_exit = true;
                     }
                 }
             }
             _ => {}
+        }
+
+        if trigger_exit {
+            window.set_visible(false);
+            if let Some(h) = mutex_handle.take() {
+                if !h.is_invalid() {
+                    let _ = unsafe { windows::Win32::Foundation::CloseHandle(h) };
+                }
+            }
+            *control_flow = ControlFlow::Exit;
         }
     });
 }
@@ -528,7 +545,7 @@ fn handle_ipc(
         other => Err(format!("未知命令: {other}")),
     })();
 
-    if req.id != 0 {
+    if req.id != 0 && !should_exit {
         let reply = match resp {
             Ok(data) => JsResponse { id: req.id, ok: true, data: Some(data), error: None },
             Err(err) => JsResponse { id: req.id, ok: false, data: None, error: Some(err) },
